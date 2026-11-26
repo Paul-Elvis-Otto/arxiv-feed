@@ -1,4 +1,7 @@
+> **Disclaimer:** This project was built with the help of GPT 6 Astra. It is experimental
 # TikTok arXiv feed
+
+Created with the help of GPT-6.
 
 Run with uv (Python 3.12+, no dependencies):
 
