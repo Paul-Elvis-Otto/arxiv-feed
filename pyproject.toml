@@ -1,0 +1,7 @@
+[project]
+name = "arxiv-feed"
+version = "0.1.0"
+description = "Fetch TikTok research from arXiv into SQLite with a minimal HTML view"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
