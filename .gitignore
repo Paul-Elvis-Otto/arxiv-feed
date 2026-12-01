@@ -10,9 +10,13 @@ wheels/
 .venv
 
 # Local feed data and generated view
-articles.db
-articles.db-journal
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 index.html
 data/
 public/
 cron.log
+arxiv-data/
+arxiv-public/
