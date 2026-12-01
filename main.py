@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime
 from html import escape
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -12,7 +13,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(os.environ.get("DATA_DIR", Path(__file__).resolve().parent))
+HTML_DIR = Path(os.environ.get("HTML_DIR", ROOT))
 ATOM = {"a": "http://www.w3.org/2005/Atom"}
 
 
@@ -86,10 +88,11 @@ def write_html(db, destination):
     cards = []
     for arxiv_id, title, date, author, abstract in rows:
         cards.append(f'''<article data-date="{escape(date, quote=True)}">
-<h2><a href="https://arxiv.org/abs/{escape(arxiv_id, quote=True)}">{highlight_tiktok(title)}</a> <button type="button" class="copy-url" aria-label="Copy arXiv URL for {escape(title, quote=True)}">Copy URL</button></h2>
+<h2><a href="https://arxiv.org/abs/{escape(arxiv_id, quote=True)}">{highlight_tiktok(title)}</a> <button type="button" class="copy-url" aria-label="Copy arXiv URL for {escape(title, quote=True)}">Copy URL</button> <a class="pdf-link" href="https://arxiv.org/pdf/{escape(arxiv_id, quote=True)}" aria-label="Open PDF for {escape(title, quote=True)}">PDF</a></h2>
 <p class="meta"><time>{escape(date)}</time> · <span class="author">{highlight_tiktok(author)}</span></p>
 <p class="abstract">{highlight_tiktok(abstract)}</p></article>''')
-    destination.write_text(
+    temporary = destination.with_suffix(".html.tmp")
+    temporary.write_text(
         """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -99,7 +102,9 @@ body{font:16px/1.6 system-ui,sans-serif;max-width:960px;margin:40px auto;padding
 h1{font-size:1.8rem;margin-bottom:0}h2{font-size:1.15rem;margin-bottom:8px}
 a{color:#164c99} .meta,.note{color:#555} .meta{font-size:.9rem}
 mark{background:#ffeb70;color:inherit;border-radius:2px}
-.copy-url{font-size:.85rem;padding:3px 8px;vertical-align:middle;font-weight:normal}
+.copy-url,.pdf-link{display:inline-block;font-family:inherit;font-size:.85rem;line-height:1.5;padding:3px 8px;vertical-align:middle;font-weight:normal;border:1px solid #aaa;border-radius:4px;cursor:pointer}
+.pdf-link{background:#e6f0ff;border-color:#8aaddb;color:#164c99;text-decoration:none}
+.pdf-link:hover{background:#d4e5ff}
 form{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0}label{display:flex;flex-direction:column;font-size:.9rem;flex:1;min-width:140px}
 input,button{font:inherit;padding:8px;border:1px solid #aaa;border-radius:4px;min-width:0}
 button{align-self:end;cursor:pointer;background:#f5f5f5}article{border-top:1px solid #ddd;padding:16px 0}.abstract{white-space:pre-wrap}
@@ -174,6 +179,7 @@ filter();
 """,
         encoding="utf-8",
     )
+    temporary.replace(destination)
     return len(rows)
 
 
@@ -194,6 +200,8 @@ def main():
     if not 1 <= args.limit <= 2000:
         parser.error("--limit must be between 1 and 2000")
     failed = False
+    ROOT.mkdir(parents=True, exist_ok=True)
+    HTML_DIR.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(ROOT / "articles.db") as db:
         db.execute("""CREATE TABLE IF NOT EXISTS articles (
             arxiv_id TEXT PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL,
@@ -216,7 +224,7 @@ def main():
                     file=sys.stderr,
                 )
                 failed = True
-        output = ROOT / "index.html"
+        output = HTML_DIR / "index.html"
         total = write_html(db, output)
         print(f"Database: {ROOT / 'articles.db'} ({total} papers)")
         print(f"Open in your browser: {output.as_uri()}")

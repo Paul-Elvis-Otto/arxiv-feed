@@ -1,0 +1,33 @@
+services:
+  scheduler:
+    build: .
+    restart: unless-stopped
+    init: true
+    entrypoint: ["uv", "run", "--no-sync", "scheduler.py"]
+    environment:
+      DATA_DIR: /data
+      HTML_DIR: /public
+      TZ: Europe/Rome
+    volumes:
+      - ./data:/data
+      - ./public:/public
+
+  fetch:
+    build: .
+    profiles: [tools]
+    environment:
+      DATA_DIR: /data
+      HTML_DIR: /public
+      TZ: Europe/Rome
+    volumes:
+      - ./data:/data
+      - ./public:/public
+
+  web:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./public:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro

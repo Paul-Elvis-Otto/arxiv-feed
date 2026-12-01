@@ -1,0 +1,8 @@
+*
+!main.py
+!scheduler.py
+!pyproject.toml
+!uv.lock
+!README.md
+!Dockerfile
+!nginx.conf

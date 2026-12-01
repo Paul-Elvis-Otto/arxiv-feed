@@ -13,3 +13,6 @@ wheels/
 articles.db
 articles.db-journal
 index.html
+data/
+public/
+cron.log
