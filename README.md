@@ -22,17 +22,38 @@ uv run main.py --offline    # Regenerate the view without accessing arXiv
 
 If fetching fails, saved data is retained, the HTML is regenerated, and the command exits with a nonzero status. Dates refer to first submission, not the most recent revision.
 
-## Docker on a VPS
+## Deploy on your VPS
 
-Commit the source, `uv.lock`, `Dockerfile`, `scheduler.py`, `compose.yaml`, `nginx.conf`, and `.dockerignore` to GitHub. Generated data is ignored by Git and excluded from the image. Install Docker Engine and its Compose plugin on your VPS, then:
+This setup works with your existing Caddy reverse proxy:
 
-```sh
-git clone https://github.com/YOUR_USERNAME/arxiv-feed.git
-cd arxiv-feed
-docker compose up -d --build
+```text
+Browser → Caddy (HTTPS) → arxiv-web (HTML)
+                            ↑
+                     arxiv-scheduler → SQLite
 ```
 
-The web container listens on `127.0.0.1:8080` on the VPS. Point your existing host-based Caddy proxy at it:
+GitHub builds two small images: a scheduler and an nginx web server. The scheduler fetches on startup and every **Monday at 10:30 Europe/Rome**, including daylight-saving changes. The web server serves the generated HTML. Caddy handles your domain and HTTPS; it does not need access to project files.
+
+### 1. Publish the images
+
+Push the repository to GitHub's `main` branch and wait for the **Publish container images** workflow to succeed. It builds AMD64 and ARM64 images using GitHub's built-in token. No publishing secret is needed. Change the workflow branch filter if your default branch differs.
+
+The images are `ghcr.io/OWNER/REPOSITORY:scheduler-latest` and `ghcr.io/OWNER/REPOSITORY:web-latest`. After the first build, make the package public in GitHub's package settings, or authenticate the VPS with `docker login ghcr.io` using a token with `read:packages` access.
+
+### 2. Add the services to your Compose file
+
+Copy the two services from `compose.yaml` into your general Compose file. Replace `YOUR_USERNAME/YOUR_REPO` with the lowercase GitHub owner/repository. No repository checkout, build tools, or nginx configuration is needed on the VPS: the web configuration is included in its image.
+
+```sh
+docker compose pull arxiv-scheduler arxiv-web
+docker compose up -d arxiv-scheduler arxiv-web
+```
+
+Data persists in `arxiv-data/articles.db`; generated HTML lives in `arxiv-public/index.html`. Both paths are relative to your general Compose file. To keep your current collection, copy your existing `articles.db` to `arxiv-data/articles.db` **before starting the scheduler**. Only HTML is mounted in the web container.
+
+### 3. Add a Caddy route
+
+If Caddy runs directly on the VPS, add this block to your existing Caddyfile, using your domain:
 
 ```caddyfile
 papers.example.com {
@@ -40,61 +61,30 @@ papers.example.com {
 }
 ```
 
-Replace the domain and reload Caddy using your existing setup. No public port 8080 is needed. If Caddy itself runs in Docker, connect it and `web` to the same Docker network and proxy to `web:80` instead; container localhost refers to Caddy's own container.
+Reload Caddy using your existing setup. If port 8080 is occupied, change the host port in Compose and the Caddy upstream together. Port 8080 is bound to localhost, not publicly exposed.
 
-The fetcher uses uv and exits after updating the collection. nginx keeps serving the page and restarts after VPS reboots. The database persists in `data/articles.db`; only `public/index.html` is served. Both folders survive container replacement. To preserve your existing local collection, copy your current `articles.db` to `data/articles.db` on the VPS **before the first fetch**. Back up this database while the fetcher is stopped.
+**If Caddy runs in Docker:** attach `arxiv-web` to the same Docker network as your existing Caddy service and use `reverse_proxy arxiv-web:80`. Remove the `ports` section in that case. Follow the network setup used by your other proxied services; `127.0.0.1` inside Caddy's container refers to Caddy itself.
 
-Refresh manually, or regenerate HTML without fetching:
+No HTML mount or `file_server` directive is needed in Caddy. If you applied the earlier direct-file setup, remove that mount and replace that route with the reverse-proxy block.
 
-```sh
-docker compose run --rm fetch
-docker compose run --rm fetch --offline
-```
+### Updates and maintenance
 
-The scheduler fetches once on startup, then every **Monday at 10:30 Europe/Rome** (within 30 seconds), automatically following daylight-saving changes. It restarts after VPS reboots. No host cron job is needed; remove any earlier cron entry to avoid duplicate runs. If the VPS was off at the scheduled time, the startup fetch refreshes the collection when it returns. A failed fetch is logged and the scheduler stays running; it retries on the next scheduled run or restart.
-
-View fetch output and the next scheduled time:
-
-```sh
-docker compose logs -f scheduler
-```
-
-After pushing code changes to GitHub, update the VPS:
-
-```sh
-git pull
-docker compose up -d --build
-```
-
-Stop the web server and scheduler with `docker compose down`; the data folders remain intact.
-
-## GitHub-built images (no checkout or build on the VPS)
-
-Push this repository, including `.github/workflows/publish.yml`, to the `main` branch on GitHub. The workflow builds AMD64 and ARM64 images and publishes them to GitHub Container Registry using GitHub's built-in token; no registry secret is needed. You can also trigger it from the Actions tab. If your default branch differs, update the workflow's branch filter.
-
-Two image tags are published under `ghcr.io/OWNER/REPOSITORY` (lowercase):
-
-- `fetch-latest`: the fetcher and weekly scheduler.
-- `web-latest`: nginx with this project's web configuration included.
-
-After the first successful workflow, make the package public in GitHub's package settings to allow anonymous pulls. For a private package, log in on the VPS with `docker login ghcr.io -u YOUR_USERNAME`, using a personal access token (classic) with `read:packages` and access to the package as the password.
-
-Copy the two service definitions from `compose.vps.yaml` into your general Compose file. Replace `YOUR_USERNAME/YOUR_REPO` with the lowercase GitHub owner/repository. No project files or nginx configuration need to be copied to the VPS. Then run from your general Compose directory:
+After GitHub finishes publishing an update:
 
 ```sh
 docker compose pull arxiv-scheduler arxiv-web
 docker compose up -d arxiv-scheduler arxiv-web
 ```
 
-Keep your host-based Caddy proxy pointed at `127.0.0.1:8080`. If Caddy runs in Docker, put `arxiv-web` on Caddy's existing network and proxy to `arxiv-web:80` instead. Change the host port if 8080 is already occupied.
-
-Data lives in `arxiv-data/articles.db` and generated HTML in `arxiv-public/`, relative to your general Compose file. To bring your existing collection, copy its database into `arxiv-data/articles.db` before starting the scheduler. The scheduler fetches on startup and every Monday at 10:30 Europe/Rome.
-
-Repeat the pull and up commands after a successful GitHub build to deploy updates. Images also receive `fetch-COMMIT_SHA` and `web-COMMIT_SHA` tags for pinning or rolling back to a specific build. Publishing an image does not automatically update your VPS.
-
-Inspect runs or refresh immediately:
+Publishing alone does not update the VPS. Each image also gets a `scheduler-COMMIT_SHA` or `web-COMMIT_SHA` tag for pinning and rollback.
 
 ```sh
+# Fetch output and next scheduled time:
 docker compose logs -f arxiv-scheduler
+# Refresh immediately:
 docker compose exec arxiv-scheduler uv run --no-sync main.py
+# Regenerate HTML from saved data:
+docker compose exec arxiv-scheduler uv run --no-sync main.py --offline
 ```
+
+The first page becomes available after the startup fetch finishes (allow up to a minute). Failed fetches are logged and saved data is retained; the scheduler retries at the next scheduled run or restart. Remove any older host cron job to avoid duplicate runs. Back up `arxiv-data/articles.db` while the scheduler is stopped. Container replacement preserves both data folders.

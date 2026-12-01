@@ -1,33 +1,22 @@
+# Copy these services into your existing Compose file.
+# Replace YOUR_USERNAME/YOUR_REPO with your lowercase GitHub owner/repository.
 services:
-  scheduler:
-    build: .
+  arxiv-scheduler:
+    image: ghcr.io/YOUR_USERNAME/YOUR_REPO:scheduler-latest
     restart: unless-stopped
     init: true
-    entrypoint: ["uv", "run", "--no-sync", "scheduler.py"]
     environment:
       DATA_DIR: /data
       HTML_DIR: /public
       TZ: Europe/Rome
     volumes:
-      - ./data:/data
-      - ./public:/public
+      - ./arxiv-data:/data
+      - ./arxiv-public:/public
 
-  fetch:
-    build: .
-    profiles: [tools]
-    environment:
-      DATA_DIR: /data
-      HTML_DIR: /public
-      TZ: Europe/Rome
-    volumes:
-      - ./data:/data
-      - ./public:/public
-
-  web:
-    image: nginx:stable-alpine
+  arxiv-web:
+    image: ghcr.io/YOUR_USERNAME/YOUR_REPO:web-latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:80"
     volumes:
-      - ./public:/usr/share/nginx/html:ro
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./arxiv-public:/usr/share/nginx/html:ro
