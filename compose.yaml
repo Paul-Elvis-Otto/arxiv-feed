@@ -2,7 +2,7 @@
 # Replace YOUR_USERNAME/YOUR_REPO with your lowercase GitHub owner/repository.
 services:
   arxiv-scheduler:
-    image: ghcr.io/YOUR_USERNAME/YOUR_REPO:scheduler-latest
+    image: ghcr.io/Paul-Elvis-Otto/arxiv-feed:scheduler-latest
     restart: unless-stopped
     init: true
     environment:
@@ -14,7 +14,7 @@ services:
       - ./arxiv-public:/public
 
   arxiv-web:
-    image: ghcr.io/YOUR_USERNAME/YOUR_REPO:web-latest
+    image: ghcr.io/Paul-Elvis-Otto/arxiv-feed:web-latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:80"
